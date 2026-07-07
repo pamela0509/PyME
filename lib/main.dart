@@ -1,6 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'firebase_options.dart';
 
-void main() {
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
   runApp(const MyApp());
 }
 
@@ -33,10 +40,6 @@ class _LoginPageState extends State<LoginPage> {
   static const Color _primaryColor = Color(0xFF54582F);
   static const Color _backgroundColor = Color(0xFFF8FBCA);
 
-  // Credenciales de prueba mientras no hay backend real de autenticación.
-  static const String _testEmail = 'admin@pymesync.com';
-  static const String _testPassword = 'Pyme#2026';
-
   final _formKey = GlobalKey<FormState>();
 
   final _emailController = TextEditingController();
@@ -45,10 +48,7 @@ class _LoginPageState extends State<LoginPage> {
   final _emailFocusNode = FocusNode();
   final _passwordFocusNode = FocusNode();
 
-  // Regex de email según el estándar HTML5 (WHATWG): cubre la inmensa
-  // mayoría de direcciones válidas sin ser tan permisivo que acepte
-  // strings sin @ ni dominio, ni tan estricto (RFC 5322) que rechace
-  // direcciones reales que la gente usa.
+  // Regex de email según el estándar HTML5 (WHATWG)
   static final RegExp _emailRegex = RegExp(
     r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?)+$",
   );
@@ -58,15 +58,10 @@ class _LoginPageState extends State<LoginPage> {
   String _passwordValue = '';
 
   // ---- Estándar de seguridad de contraseña ----
-  // Longitud máxima acotada para evitar abuso (strings absurdamente largos
-  // en el request) sin restar seguridad real, ya que 64 caracteres cubre
-  // cualquier passphrase razonable.
   static const int _passwordMinLength = 8;
   static const int _passwordMaxLength = 64;
   static final RegExp _whitespaceRegex = RegExp(r'\s');
 
-  // Cada regla es reusada tanto por el validator (mensaje de error puntual)
-  // como por el medidor de fortaleza (checklist visual en vivo).
   static final List<_PasswordRule> _passwordRules = [
     _PasswordRule(
       'Al menos $_passwordMinLength caracteres',
@@ -109,48 +104,75 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   Future<void> _submit() async {
-    // Cierra el teclado y fuerza que se muestren todos los errores.
     FocusScope.of(context).unfocus();
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isSubmitting = true);
+    
     try {
-      // TODO: reemplazar por la llamada real de autenticación.
-      await Future.delayed(const Duration(seconds: 1));
+      // Autenticación Real con Firebase
+      await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+      );
+
       if (!mounted) return;
 
-      final isValidUser = _emailController.text.trim().toLowerCase() == _testEmail &&
-          _passwordController.text == _testPassword;
-
-      if (isValidUser) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.green.shade700,
-            behavior: SnackBarBehavior.floating,
-            content: const Row(
-              children: [
-                Icon(Icons.check_circle, color: Colors.white),
-                SizedBox(width: 12),
-                Expanded(child: Text('Inicio de sesión exitoso')),
-              ],
-            ),
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.green.shade700,
+          behavior: SnackBarBehavior.floating,
+          content: const Row(
+            children: [
+              Icon(Icons.check_circle, color: Colors.white),
+              SizedBox(width: 12),
+              Expanded(child: Text('Inicio de sesión exitoso')),
+            ],
           ),
-        );
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            backgroundColor: Colors.redAccent,
-            behavior: SnackBarBehavior.floating,
-            content: const Row(
-              children: [
-                Icon(Icons.error_outline, color: Colors.white),
-                SizedBox(width: 12),
-                Expanded(child: Text('Correo o contraseña incorrectos')),
-              ],
-            ),
-          ),
-        );
+        ),
+      );
+    } on FirebaseAuthException catch (e) {
+      if (!mounted) return;
+      
+      String message = 'Error al iniciar sesión';
+      if (e.code == 'user-not-found') {
+        message = 'No existe un usuario con ese correo';
+      } else if (e.code == 'wrong-password') {
+        message = 'La contraseña es incorrecta';
+      } else if (e.code == 'invalid-email') {
+        message = 'El correo no es válido';
+      } else if (e.code == 'invalid-credential') {
+        message = 'Las credenciales proporcionadas son incorrectas o expiraron';
       }
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          content: Row(
+            children: [
+              const Icon(Icons.error_outline, color: Colors.white),
+              const SizedBox(width: 12),
+              Expanded(child: Text(message)),
+            ],
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.redAccent,
+          behavior: SnackBarBehavior.floating,
+          content: Row(
+            children: [
+              Icon(Icons.error_outline, color: Colors.white),
+              SizedBox(width: 12),
+              Expanded(child: Text('Ocurrió un error inesperado')),
+            ],
+          ),
+        ),
+      );
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
@@ -246,7 +268,12 @@ class _LoginPageState extends State<LoginPage> {
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton(
-                        onPressed: () {},
+                        onPressed: () {
+                          // Opcional: Lógica para restablecer contraseña con Firebase
+                          if (_emailController.text.isNotEmpty) {
+                            FirebaseAuth.instance.sendPasswordResetEmail(email: _emailController.text.trim());
+                          }
+                        },
                         child: const Text('¿Olvidaste tu contraseña?'),
                       ),
                     ),
@@ -276,39 +303,6 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ),
                     const SizedBox(height: 20),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: _primaryColor.withValues(alpha: 0.3)),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(Icons.info_outline, size: 16, color: _primaryColor),
-                              SizedBox(width: 6),
-                              Text(
-                                'Usuario de prueba',
-                                style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          SelectableText(
-                            _testEmail,
-                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                          ),
-                          SelectableText(
-                            _testPassword,
-                            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
-                          ),
-                        ],
-                      ),
-                    ),
                   ],
                 ),
               ),
@@ -320,17 +314,12 @@ class _LoginPageState extends State<LoginPage> {
   }
 }
 
-/// Una regla individual del estándar de seguridad de contraseña
-/// (ej. "al menos una mayúscula"), reusada por el validator y el
-/// medidor de fortaleza para no duplicar la lógica de chequeo.
 class _PasswordRule {
   const _PasswordRule(this.label, this.isMet);
-
   final String label;
   final bool Function(String password) isMet;
 }
 
-/// Barra de fortaleza + checklist en vivo de las reglas de contraseña.
 class _PasswordStrengthMeter extends StatelessWidget {
   const _PasswordStrengthMeter({required this.password, required this.rules});
 
